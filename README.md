@@ -90,7 +90,7 @@ ones. Without `Meta.model` the schema behaves like a regular
 | ----------------- | ------------------ | ------------------------------------------------------------------ |
 | `model`           | `None`             | Peewee model to map.                                               |
 | `model_converter` | `DefaultConverter` | Converter class that builds the fields.                            |
-| `dump_only_pk`    | `True`             | Make the primary key dump-only.                                    |
+| `dump_only_pk`    | `True`             | Make the integer primary key dump-only.                            |
 | `string_keys`     | `True`             | Serialize integer keys, including foreign keys, as strings.        |
 | `id_keys`         | `False`            | Use the column name (`role_id`) instead of the field name (`role`) for foreign keys. |
 
@@ -117,8 +117,10 @@ class UserSchema(ModelSchema):
 | `IntegerField`, `BigIntegerField`, `SmallIntegerField`        | `Integer`                      |
 | `AutoField`                                                   | `String` or `Integer` (see below) |
 | `FloatField`, `DoubleField`                                   | `Float`                        |
-| `DecimalField`                                                | `Decimal`                      |
+| `DecimalField`                                                | `Decimal` (dumped as a string) |
 | `DateTimeField`, `DateField`, `TimeField`                     | `DateTime`, `Date`, `Time`     |
+| `TimestampField`                                              | `DateTime`                     |
+| `IPField`                                                     | `String`                       |
 | `BooleanField`                                                | `Boolean`                      |
 | `UUIDField`                                                   | `UUID`                         |
 | `ForeignKeyField`, `DeferredForeignKey`                       | `ForeignKey`                   |
@@ -127,12 +129,15 @@ class UserSchema(ModelSchema):
 A few details that are not obvious from the table:
 
 * `AutoField` becomes `String` when `string_keys` is on and `Integer` otherwise.
-  It is dump-only unless `dump_only_pk` is off.
+  It is dump-only unless `dump_only_pk` is off. Any integer primary key
+  (`pw.IntegerField(primary_key=True)`) behaves the same way.
 * `null=True` sets `allow_none` and `load_default=None`. A non-null field with a
   default gets that default as `load_default`; a non-null field without a default
   is required.
 * `choices` are turned into a `OneOf` validator, `help_text` is stored in
   `field.metadata["description"]`.
+* `Decimal` fields dump as strings so `Schema.dumps()` and `json.dumps()` work;
+  loading accepts a string, an int or a float.
 * Foreign keys are serialized from `obj.__data__`, so dumping a foreign key does
   not query the related table.
 
@@ -140,7 +145,9 @@ A few details that are not obvious from the table:
 
 By default a foreign key is dumped as its raw value: a string when
 `string_keys` is on, an integer otherwise. With `id_keys=True` the field is named
-after the column (`role_id`). Both forms load back into the same model.
+after the column (`role_id`). Both forms load back into the same model. On load
+a foreign key accepts the related model instance or a value the related primary
+key can hold; anything else is a `ValidationError`.
 
 `Related` builds a nested schema from the related model and lets you dump and
 load the whole object:
@@ -199,7 +206,7 @@ setup(id_keys=True, string_keys=False)  # Applies to schemas declared later
 ```
 
 `setup` mutates process-wide defaults, so call it once at startup, not per
-request or per schema. Per-schema `Meta` options always win.
+request or per schema. Unknown option names raise `TypeError`. Per-schema `Meta` options always win.
 
 ## Custom conversion
 

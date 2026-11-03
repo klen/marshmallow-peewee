@@ -29,6 +29,11 @@ def test_defaults():
     assert "role_id" not in fields
 
 
+def test_setup_unknown_option():
+    with pytest.raises(TypeError, match="string_key"):
+        setup(string_key=False)
+
+
 def test_setup():
     setup(dump_only_pk=False, string_keys=False, id_keys=True)
 

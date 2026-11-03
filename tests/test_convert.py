@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import datetime as dt
+import json
+from decimal import Decimal
+
 import marshmallow as ma
 import peewee as pw
 import pytest
@@ -24,8 +28,11 @@ class Extra(pw.Model):
     day = pw.DateField(null=True)
     at = pw.TimeField(null=True)
     created = pw.DateTimeField(null=True)
+    stamp = pw.TimestampField(null=True)
+    ip = pw.IPField(null=True)
     flag = pw.BooleanField(null=True)
     uid = pw.UUIDField(null=True)
+    binary_uid = pw.BinaryUUIDField(null=True)
     fixed = pw.FixedCharField(5, null=True)
 
 
@@ -33,6 +40,10 @@ class WithChoices(pw.Model):
     status = pw.CharField(
         10, choices=(("a", "Active"), ("b", "Blocked")), null=True, help_text="Status"
     )
+
+
+class WithChoicesAsDict(pw.Model):
+    status = pw.CharField(10, choices={"a": "Active", "b": "Blocked"}, null=True)
 
 
 class UnknownField(pw.Field):
@@ -95,8 +106,11 @@ def test_deferred(converter: DefaultConverter):
         ("day", ma.fields.Date),
         ("at", ma.fields.Time),
         ("created", ma.fields.DateTime),
+        ("stamp", ma.fields.DateTime),
+        ("ip", ma.fields.String),
         ("flag", ma.fields.Boolean),
         ("uid", ma.fields.UUID),
+        ("binary_uid", ma.fields.UUID),
         ("fixed", ma.fields.String),
     ],
 )
@@ -110,6 +124,70 @@ def test_choices_and_metadata(converter: DefaultConverter):
     assert ma_field.deserialize("a") == "a"
     with pytest.raises(ma.ValidationError):
         ma_field.deserialize("z")
+
+
+def test_choices_as_dict(converter: DefaultConverter):
+    ma_field = converter.convert(WithChoicesAsDict.status)
+    assert ma_field.deserialize("a") == "a"
+    with pytest.raises(ma.ValidationError):
+        ma_field.deserialize("z")
+
+
+def test_decimal_dumps():
+    class AmountSchema(ModelSchema[Extra]):
+        class Meta:
+            model = Extra
+            string_keys = False
+
+    amount = Extra(price=Decimal("1.50"))
+    assert json.loads(AmountSchema().dumps(amount))["price"] == "1.50"
+    assert AmountSchema().load({"price": "2.25"}).price == Decimal("2.25")
+
+
+def test_integer_primary_key():
+    class Manual(pw.Model):
+        id = pw.IntegerField(primary_key=True)
+        name = pw.CharField(10)
+
+    class ManualSchema(ModelSchema[Manual]):
+        class Meta:
+            model = Manual
+
+    id_field = ManualSchema._declared_fields["id"]
+    assert isinstance(id_field, ma.fields.String)
+    assert id_field.dump_only is True
+
+
+def test_register_reaches_existing_subclass():
+    class ParentConverter(DefaultConverter):
+        pass
+
+    class ChildConverter(ParentConverter):
+        pass
+
+    ParentConverter.register(pw.BooleanField, ma.fields.String)
+
+    class Meta:
+        model = User
+
+    assert isinstance(ChildConverter(SchemaOpts(Meta)).convert(User.active), ma.fields.String)
+
+
+def test_timestamp_value_coercion():
+    class Stamped(pw.Model):
+        when = pw.TimestampField(null=True, utc=True)
+
+    class StampedSchema(ModelSchema[Stamped]):
+        class Meta:
+            model = Stamped
+
+    schema = StampedSchema()
+    # An unsaved model keeps the raw value peewee was given.
+    assert schema.dump(Stamped(when=1700000000))["when"] == "2023-11-14T22:13:20"
+    assert (
+        schema.dump(Stamped(when=dt.datetime(2023, 1, 1, tzinfo=dt.UTC)))["when"]
+        == "2023-01-01T00:00:00+00:00"
+    )
 
 
 def test_unknown_field_fallback(converter: DefaultConverter):

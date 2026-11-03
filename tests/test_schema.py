@@ -80,6 +80,46 @@ def test_load_with_instance():
     assert user.name == "David"
 
 
+def test_load_instance_is_not_sticky():
+    class UserSchema(ModelSchema[User]):
+        class Meta:
+            model = User
+
+    role = Role.create()
+    user = User.create(name="Mike", role=role)
+
+    schema = UserSchema()
+    schema.load({"name": "David"}, instance=user, partial=True)
+    created = schema.load({"name": "Kevin"}, partial=True)
+
+    assert created is not user
+    assert user.name == "David"
+
+
+def test_max_length_validation():
+    class UserSchema(ModelSchema[User]):
+        class Meta:
+            model = User
+
+    role = Role.create()
+    with pytest.raises(ma.ValidationError, match="name"):
+        UserSchema().load({"name": "x" * 300, "role": role.id})
+
+
+def test_foreign_key_value_validation():
+    class UserSchema(ModelSchema[User]):
+        class Meta:
+            model = User
+
+    role = Role.create()
+
+    assert UserSchema().load({"name": "Mike", "role": role}).role is role
+    assert str(UserSchema().load({"name": "Mike", "role": str(role.id)}).role_id) == str(role.id)
+
+    with pytest.raises(ma.ValidationError, match="role"):
+        UserSchema().load({"name": "Mike", "role": "abc"})
+
+
 def test_load_many():
     class UserSchema(ModelSchema[User]):
         class Meta:

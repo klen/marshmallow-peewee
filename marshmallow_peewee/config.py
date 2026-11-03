@@ -11,4 +11,6 @@ DEFAULTS: Final = {
 
 def setup(**options):
     """Setup marshmallow-peewee defaults."""
+    if unknown := options.keys() - DEFAULTS.keys():
+        raise TypeError(f"Unknown options: {sorted(unknown)}")  # noqa: TRY003, EM102
     DEFAULTS.update(options)

@@ -1,23 +1,26 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import peewee as pw
-from marshmallow import Schema, fields
+from marshmallow import Schema, ValidationError, fields
+
+if TYPE_CHECKING:
+    from .schema import SchemaOpts
 
 
 class Related(fields.Nested):
     def __init__(
         self,
         nested: type[Schema] | None = None,
-        meta: dict[str, Any] | None = None,
         **kwargs,
     ):
         self.field = None
-        self.meta = meta or {}
+        self.explicit = nested is not None
+        self.meta: dict[str, Any] = {}
         super(Related, self).__init__(nested, **kwargs)  # type: ignore[arg-type]
 
-    def init_model(self, model: pw.Model, name: str):
+    def init_model(self, model: pw.Model, name: str, opts: SchemaOpts):
         from .schema import ModelSchema
 
         field = model._meta.fields.get(name)  # type: ignore[]
@@ -30,6 +33,12 @@ class Related(fields.Nested):
 
         self.field = field
         self.attribute = self.attribute or name
+        if self.explicit:
+            return
+
+        # Nested schemas follow the parent's key options instead of the global defaults.
+        self.meta.setdefault("string_keys", opts.string_keys)
+        self.meta.setdefault("id_keys", opts.id_keys)
         self.meta["model"] = rel_model
         meta = type("Meta", (), self.meta)
         self.nested = type("Schema", (ModelSchema,), {"Meta": meta})
@@ -39,6 +48,9 @@ class Related(fields.Nested):
             raise RuntimeError("Init model first.")  # noqa: TRY003, EM101
 
         if not isinstance(value, dict):
+            validate_key(value, self.field)
+            if isinstance(value, self.field.rel_model):
+                return value
             return self.field.rel_field.python_value(value)
 
         return super(Related, self)._deserialize(value, attr, data, partial=partial)
@@ -57,6 +69,21 @@ class ForeignKey(fields.Raw):
         if value is not None and self.string_keys:
             return str(value)
         return value
+
+
+def validate_key(value, field: pw.ForeignKeyField) -> None:
+    """Reject values the related primary key cannot hold."""
+    if isinstance(value, field.rel_model):
+        return
+
+    rel_field = field.rel_field
+    try:
+        if isinstance(rel_field, pw.IntegerField):
+            int(value)
+        else:
+            rel_field.db_value(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 class FKNested(fields.Nested):

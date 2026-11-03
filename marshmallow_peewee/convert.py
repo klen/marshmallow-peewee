@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from functools import partial
 from typing import TYPE_CHECKING, cast, overload
 
 import peewee as pw
 from marshmallow import ValidationError, fields
 from marshmallow import validate as ma_validate
 
-from .fields import ForeignKey
+from .fields import ForeignKey, validate_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -16,16 +17,7 @@ if TYPE_CHECKING:
     from .types import TFieldMappingList
 
 
-class ModelConverterMeta(type):
-    """Metaclass for ModelConverter."""
-
-    def __new__(cls, name, bases, attrs):
-        kls = super().__new__(cls, name, bases, attrs)
-        kls.TYPE_MAPPING = list(kls.TYPE_MAPPING)  # type: ignore[attr-defined]
-        return kls
-
-
-class DefaultConverter(metaclass=ModelConverterMeta):
+class DefaultConverter:
     """Convert Peewee model to Marshmallow schema."""
 
     TYPE_MAPPING: TFieldMappingList = []  # noqa: RUF012
@@ -64,6 +56,9 @@ class DefaultConverter(metaclass=ModelConverterMeta):
         field: type[pw.Field],
         ma_field: type[fields.Field] | None = None,
     ) -> Callable[[Callable], Callable] | None:
+        if "TYPE_MAPPING" not in cls.__dict__:
+            cls.TYPE_MAPPING = list(cls.TYPE_MAPPING)
+
         if ma_field is None:
 
             def wrapper(fn):
@@ -78,11 +73,16 @@ class DefaultConverter(metaclass=ModelConverterMeta):
         return None
 
     def convert(self, field: pw.Field, data_key: str | None = None) -> fields.Field:
+        validate: list[Callable] = (
+            [partial(validate_key, field=field)]
+            if isinstance(field, pw.ForeignKeyField)
+            else [convert_value_validate(field.db_value)]
+        )
         params = {
             "data_key": data_key or field.name,
             "allow_none": field.null,
             "required": not field.null and field.default is None,
-            "validate": [convert_value_validate(field.db_value)],
+            "validate": validate,
         }
 
         if field.null:
@@ -92,16 +92,17 @@ class DefaultConverter(metaclass=ModelConverterMeta):
             params["load_default"] = field.default
 
         if field.choices is not None:
-            choices = []
-            labels = []
-            for c in field.choices:
-                choices.append(c[0])
-                labels.append(c[1])
-            params["validate"].append(ma_validate.OneOf(choices, labels))
+            params["validate"].append(ma_validate.OneOf(dict(field.choices)))
 
         params["metadata"] = {"name": field.name}
         if field.help_text:
             params["metadata"]["description"] = field.help_text
+
+        # Integer keys keep the pk options whatever the field class is.
+        if field.primary_key and isinstance(field, pw.IntegerField):
+            params["required"] = False
+            ftype = fields.String if self.opts.string_keys else fields.Integer
+            return ftype(dump_only=self.opts.dump_only_pk, **params)
 
         # use first "known" field class from field class mro
         # so that extended field classes get converted correctly
@@ -132,20 +133,25 @@ DefaultConverter.register(pw.TextField, ma_field=fields.String)
 DefaultConverter.register(pw.ForeignKeyField, ma_field=ForeignKey)
 DefaultConverter.register(pw.DeferredForeignKey, ma_field=ForeignKey)
 DefaultConverter.register(pw.FloatField, ma_field=fields.Float)
-DefaultConverter.register(pw.DecimalField, ma_field=fields.Decimal)
 DefaultConverter.register(pw.TimeField, ma_field=fields.Time)
 DefaultConverter.register(pw.BigIntegerField, ma_field=fields.Integer)
 DefaultConverter.register(pw.SmallIntegerField, ma_field=fields.Integer)
 DefaultConverter.register(pw.DoubleField, ma_field=fields.Float)
 DefaultConverter.register(pw.FixedCharField, ma_field=fields.String)
 DefaultConverter.register(pw.UUIDField, ma_field=fields.UUID)
+DefaultConverter.register(pw.BinaryUUIDField, ma_field=fields.UUID)
+DefaultConverter.register(pw.IPField, ma_field=fields.String)
 
 
-@DefaultConverter.register(pw.AutoField)  # type: ignore[]
-def convert_autofield(_: pw.Field, opts: SchemaOpts, **params) -> fields.Field:
-    ftype = fields.String if opts.string_keys else fields.Integer
-    params["required"] = False
-    return ftype(dump_only=opts.dump_only_pk, **params)
+@DefaultConverter.register(pw.TimestampField)  # type: ignore[]
+def convert_timestampfield(field: pw.TimestampField, _: SchemaOpts, **params) -> fields.Field:
+    class Timestamp(fields.DateTime):
+        def get_value(self, obj, attr, accessor=None, default=None):
+            value = super().get_value(obj, attr, accessor, default)
+            # Unsaved models keep the value peewee was given, e.g. a raw int.
+            return field.python_value(value) if isinstance(value, int | float) else value
+
+    return Timestamp(**params)
 
 
 @DefaultConverter.register(pw.CharField)  # type: ignore[]
@@ -157,6 +163,12 @@ def convert_charfield(
 
     validate += [ma_validate.Length(max=field.max_length)]
     return fields.String(validate=validate, **params)
+
+
+@DefaultConverter.register(pw.DecimalField)  # type: ignore[]
+def convert_decimalfield(_: pw.Field, __: SchemaOpts, **params) -> fields.Field:
+    # Dumps as a string so `Schema.dumps()` works; load still takes str, int or float.
+    return fields.Decimal(as_string=True, **params)
 
 
 @DefaultConverter.register(pw.BooleanField)  # type: ignore[]

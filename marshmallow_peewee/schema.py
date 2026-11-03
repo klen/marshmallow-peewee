@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -79,8 +80,13 @@ class SchemaMeta(schema.SchemaMeta):
         model = getattr(opts, "model", None)
         if model is not None:
             for name, field in base_fields.items():
-                if isinstance(field, Related) and field.nested is None:
-                    field.init_model(model, name)
+                # Fields are shared between a base schema and its subclasses, so each
+                # class needs its own copy before the nested schema is built.
+                if isinstance(field, Related):
+                    related = copy.copy(field)
+                    related.meta = dict(related.meta)
+                    related.init_model(model, name, opts)
+                    base_fields[name] = related
 
             converter = opts.model_converter(opts=opts)
             declared_fields.update(converter.get_fields(model))
@@ -111,8 +117,11 @@ class ModelSchema(ma.Schema, Generic[TVModel], metaclass=SchemaMeta):
         instance: TVModel | None = None,
         **kwargs,
     ):
-        self.instance = instance or self.instance
-        return super().load(data, **kwargs)
+        previous, self.instance = self.instance, instance or self.instance
+        try:
+            return super().load(data, **kwargs)
+        finally:
+            self.instance = previous
 
     @ma.post_load
     def make_instance(self, data: dict[str, Any], **params) -> dict | TVModel:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import marshmallow as ma
+import peewee as pw
 import pytest
 
 from marshmallow_peewee import FKNested, ModelSchema, Related
@@ -69,6 +70,26 @@ def test_related_nested_schema():
     assert "name" not in UserSchema().dump(user)["role"]
 
 
+def test_related_nested_schema_load():
+    class RoleSchema(ModelSchema[Role]):
+        class Meta:
+            model = Role
+            fields = ("id",)
+            dump_only_pk = False
+
+    class UserSchema(ModelSchema[User]):
+        role = Related(RoleSchema)
+
+        class Meta:
+            model = User
+
+    Role.create()
+    loaded = UserSchema().load({"name": "Mike", "role": {"id": "1"}}, unknown=ma.EXCLUDE)
+
+    assert isinstance(loaded.role, Role)
+    assert loaded.role.id == "1"
+
+
 def test_related_reverse():
     class RoleSchema(ModelSchema[Role]):
         user_set = Related()
@@ -85,6 +106,77 @@ def test_related_reverse():
 def test_related_requires_model():
     with pytest.raises(RuntimeError, match="Init model first"):
         Related().deserialize(1)
+
+
+def test_related_inheritance():
+    class Country(pw.Model):
+        code = pw.CharField(2)
+
+    class Team(pw.Model):
+        label = pw.CharField(2)
+
+    class Player(pw.Model):
+        name = pw.CharField(10)
+        team = pw.ForeignKeyField(Team)
+
+    class Employee(pw.Model):
+        name = pw.CharField(10)
+        team = pw.ForeignKeyField(Country)
+
+    class BaseSchema(ModelSchema):
+        team = Related(unknown=ma.EXCLUDE)
+
+    class PlayerSchema(BaseSchema):
+        class Meta:
+            model = Player
+
+    class EmployeeSchema(BaseSchema):
+        class Meta:
+            model = Employee
+
+    employee = Employee(name="e", team=Country(code="cc"))
+    assert EmployeeSchema().dump(employee)["team"] == {"id": None, "code": "cc"}
+
+
+def test_related_inherits_key_options():
+    class UserSchema(ModelSchema[User]):
+        role = Related()
+
+        class Meta:
+            model = User
+            string_keys = False
+
+    role = Role.create()
+    user = User(name="Mike", role=role, id=1)
+
+    assert UserSchema().dump(user)["role"]["id"] == role.id
+
+
+def test_related_key_values():
+    class UserSchema(ModelSchema[User]):
+        role = Related()
+
+        class Meta:
+            model = User
+
+    role = Role.create()
+
+    assert UserSchema().load({"name": "Mike", "role": role}, unknown=ma.EXCLUDE).role_id == role.id
+    assert UserSchema().load({"name": "Mike", "role": str(role.id)}, unknown=ma.EXCLUDE).role_id
+
+    with pytest.raises(ma.ValidationError):
+        UserSchema().load({"name": "Mike", "role": "abc"}, unknown=ma.EXCLUDE)
+
+
+def test_related_invalid_reverse_value():
+    class RoleSchema(ModelSchema[Role]):
+        user_set = Related()
+
+        class Meta:
+            model = Role
+
+    with pytest.raises(ma.ValidationError):
+        RoleSchema().load({"user_set": [1, 2]}, unknown=ma.EXCLUDE)
 
 
 def test_fknested():
