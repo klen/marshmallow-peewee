@@ -47,9 +47,9 @@ class Related(fields.Nested):
 class ForeignKey(fields.Raw):
     string_keys = False
 
-    def _bind_to_schema(self, field_name, schema):
-        self.string_keys = schema.opts.string_keys
-        super()._bind_to_schema(field_name, schema)
+    def _bind_to_schema(self, field_name, parent):
+        self.string_keys = parent.opts.string_keys
+        super()._bind_to_schema(field_name, parent)
 
     def get_value(self, obj: pw.Model, attr, **_) -> Any:  # type: ignore[override]
         """Return the value for a given key from an object."""

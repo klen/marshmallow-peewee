@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
+
 from marshmallow_peewee import ModelSchema
+from marshmallow_peewee.convert import DefaultConverter
 from marshmallow_peewee.fields import FKNested
 from marshmallow_peewee.types import TVModel
 
@@ -94,3 +97,36 @@ def test_id_keys_nested():
     data = UserSchema().dump(user)
     assert data["role_id"] == str(role.id)  # type: ignore[]
     assert data["role"]["id"] == str(role.id)  # type: ignore[]
+
+
+def test_options_inheritance():
+    class CustomConverter(DefaultConverter):
+        pass
+
+    class BaseSchema(ModelSchema[User]):
+        class Meta:
+            model = User
+            model_converter = CustomConverter
+            dump_only_pk = False
+            id_keys = True
+            string_keys = False
+            datetimeformat = "timestamp"
+
+    class UserSchema(BaseSchema):
+        class Meta:
+            dump_only_pk = True
+
+    assert UserSchema.opts.model is User
+    assert UserSchema.opts.model_converter is CustomConverter
+    assert UserSchema.opts.dump_only_pk is True
+    assert UserSchema.opts.id_keys is True
+    assert UserSchema.opts.string_keys is False
+    assert UserSchema.opts.datetimeformat == "timestamp"
+
+
+def test_invalid_model():
+    with pytest.raises(ValueError, match=r"subclass of peewee\.Model"):
+
+        class UserSchema(ModelSchema):
+            class Meta:
+                model = object

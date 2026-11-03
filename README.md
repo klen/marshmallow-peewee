@@ -1,195 +1,267 @@
 # Marshmallow-Peewee
 
-Marshmallow-Peewee -- [Peewee ORM](https://github.com/coleifer/peewee)
-integration with the
-[Marshmallow](https://github.com/marshmallow-code/marshmallow)
-(de)serialization library.
+[Peewee ORM](https://github.com/coleifer/peewee) integration for the
+[Marshmallow](https://github.com/marshmallow-code/marshmallow) (de)serialization
+library. One `Meta` option turns a peewee model into a marshmallow schema.
 
 [![Tests Status](https://github.com/klen/marshmallow-peewee/workflows/tests/badge.svg)](https://github.com/klen/marshmallow-peewee/actions)
 [![PYPI Version](https://img.shields.io/pypi/v/marshmallow-peewee)](https://pypi.org/project/marshmallow-peewee/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/marshmallow-peewee)](https://pypi.org/project/marshmallow-peewee/)
 
-
 ## Requirements
 
-* python >= 3.9
+* python >= 3.11
+* marshmallow >= 4, < 5 (marshmallow 3 is not supported)
+* peewee
 
 ## Installation
-
-**marshmallow-peewee** should be installed using pip:
 
 ```shell
 $ pip install marshmallow-peewee
 ```
 
-### Quickstart
+## Quickstart
 
 ```python
-    import peewee as pw
+import datetime as dt
+
+import marshmallow as ma
+import peewee as pw
+
+db = pw.SqliteDatabase(":memory:")
 
 
-    class Role(pw.Model):
-        name = pw.CharField(255, default='user')
+class Role(pw.Model):
+    name = pw.CharField(255, default="user")
+
+    class Meta:
+        database = db
 
 
-    class User(pw.Model):
+class User(pw.Model):
+    created = pw.DateTimeField(default=dt.datetime.now)
+    name = pw.CharField(255)
+    title = pw.CharField(127, null=True)
+    active = pw.BooleanField(default=True)
+    rating = pw.IntegerField(default=0)
+    role = pw.ForeignKeyField(Role)
 
-        created = pw.DateTimeField(default=dt.datetime.now())
-        name = pw.CharField(255)
-        title = pw.CharField(127, null=True)
-        active = pw.BooleanField(default=True)
-        rating = pw.IntegerField(default=0)
-
-        role = pw.ForeignKeyField(Role)
-
-
-    from marshmallow_peewee import ModelSchema
-
-    class UserSchema(ModelSchema):
-
-        class Meta:
-            model = User
-
-    role = Role.create()
-    user = User.create(name='Mike', role=role)
-
-    result = UserSchema().dump(user)
-    print(result)
-    # {'active': True,
-    #  'created': '2016-03-29T15:27:18.600034+00:00',
-    #  'id': 1,
-    #  'name': 'Mike',
-    #  'rating': 0,
-    #  'role': 1,
-    #  'title': None}
-
-    result = UserSchema().load(result)
-    assert isinstance(result, User)
-    assert result.name == 'Mike'
-
-    from marshmallow_peewee import Related
-
-    class UserSchema(ModelSchema):
-
-        role = Related()
-
-        class Meta:
-            model = User
-
-    result = UserSchema().dump(user)
-    print(result)
-    # {'active': True,
-    #  'created': '2016-03-29T15:30:32.767483+00:00',
-    #  'id': 1,
-    #  'name': 'Mike',
-    #  'rating': 0,
-    #  'role': {'id': 5, 'name': 'user'},
-    #  'title': None}
-
-    result = UserSchema().load(result)
-    assert isinstance(result, User)
-    assert isinstance(result.role, Role)
-```
-
-## Usage
-
-```python
-
-    import peewee as pw
+    class Meta:
+        database = db
 
 
-    class Role(pw.Model):
-        name = pw.CharField(255, default='user')
+db.create_tables([Role, User])
 
+from marshmallow_peewee import ModelSchema
 
-    class User(pw.Model):
-
-        created = pw.DateTimeField(default=dt.datetime.now())
-        name = pw.CharField(255)
-        title = pw.CharField(127, null=True)
-        active = pw.BooleanField(default=True)
-        rating = pw.IntegerField(default=0)
-
-        role = pw.ForeignKeyField(Role)
-
-
-    from marshmallow_peewee import ModelSchema
-
-    class UserSchema(ModelSchema):
-
-        class Meta:
-
-            # model: Bind peewee.Model to the Schema
-            model = User
-
-            # model_converter: Use custom model_converter
-            # model_converter = marshmallow_peewee.DefaultConverter
-
-            # dump_only_pk: Primary key is dump only
-            # dump_only_pk = True
-
-            # string_keys: Convert keys to strings
-            # string_keys = True
-
-            # id_keys: serialize (and deserialize) ForeignKey fields with _id suffix
-            # id_keys = False
-```
-
-You may set global options for `marshmallow-peewee`:
-
-```python
-
-from marshmallow_peewee import setup
-
-setup(id_keys=True, string_keys=False)  # Set options for all schemas
 
 class UserSchema(ModelSchema):
-  # ...
+    class Meta:
+        model = User
 
+
+role = Role.create()
+user = User.create(name="Mike", role=role)
+
+data = UserSchema().dump(user)
+# {
+#     "id": "1",
+#     "created": "2026-01-01T12:00:00",
+#     "name": "Mike",
+#     "title": None,
+#     "active": True,
+#     "rating": 0,
+#     "role": "1",
+# }
+
+# The primary key is dump-only, so drop it when loading a full dump.
+user = UserSchema().load(data, unknown=ma.EXCLUDE)
+assert user.name == "Mike"
 ```
 
-Customize fields convertion:
+`ModelSchema` generates a marshmallow field for every peewee field when the
+schema class is created. Fields declared on the schema class override generated
+ones. Without `Meta.model` the schema behaves like a regular
+`marshmallow.Schema`.
+
+## Meta options
+
+| Option            | Default            | Description                                                        |
+| ----------------- | ------------------ | ------------------------------------------------------------------ |
+| `model`           | `None`             | Peewee model to map.                                               |
+| `model_converter` | `DefaultConverter` | Converter class that builds the fields.                            |
+| `dump_only_pk`    | `True`             | Make the primary key dump-only.                                    |
+| `string_keys`     | `True`             | Serialize integer keys, including foreign keys, as strings.        |
+| `id_keys`         | `False`            | Use the column name (`role_id`) instead of the field name (`role`) for foreign keys. |
+
+Options are resolved in this order: the schema `Meta`, the base schema `Meta`,
+then [global defaults](#global-defaults). Standard marshmallow options (`fields`,
+`exclude`, `unknown`, `dateformat`, and others) keep working on top of the
+generated fields.
 
 ```python
+class UserSchema(ModelSchema):
+    class Meta:
+        model = User
+        string_keys = False
+        id_keys = True
+        dump_only_pk = False
+```
+
+## Field mapping
+
+| Peewee                                                        | Marshmallow                    |
+| ------------------------------------------------------------- | ------------------------------ |
+| `CharField`                                                   | `String` with `Length`         |
+| `TextField`, `FixedCharField`                                 | `String`                       |
+| `IntegerField`, `BigIntegerField`, `SmallIntegerField`        | `Integer`                      |
+| `AutoField`                                                   | `String` or `Integer` (see below) |
+| `FloatField`, `DoubleField`                                   | `Float`                        |
+| `DecimalField`                                                | `Decimal`                      |
+| `DateTimeField`, `DateField`, `TimeField`                     | `DateTime`, `Date`, `Time`     |
+| `BooleanField`                                                | `Boolean`                      |
+| `UUIDField`                                                   | `UUID`                         |
+| `ForeignKeyField`, `DeferredForeignKey`                       | `ForeignKey`                   |
+| anything else                                                 | `Raw`                          |
+
+A few details that are not obvious from the table:
+
+* `AutoField` becomes `String` when `string_keys` is on and `Integer` otherwise.
+  It is dump-only unless `dump_only_pk` is off.
+* `null=True` sets `allow_none` and `load_default=None`. A non-null field with a
+  default gets that default as `load_default`; a non-null field without a default
+  is required.
+* `choices` are turned into a `OneOf` validator, `help_text` is stored in
+  `field.metadata["description"]`.
+* Foreign keys are serialized from `obj.__data__`, so dumping a foreign key does
+  not query the related table.
+
+## Foreign keys
+
+By default a foreign key is dumped as its raw value: a string when
+`string_keys` is on, an integer otherwise. With `id_keys=True` the field is named
+after the column (`role_id`). Both forms load back into the same model.
+
+`Related` builds a nested schema from the related model and lets you dump and
+load the whole object:
+
+```python
+from marshmallow_peewee import Related
+
+
+class UserSchema(ModelSchema):
+    role = Related(unknown=ma.EXCLUDE)
+
+    class Meta:
+        model = User
+
+
+data = UserSchema().dump(user)
+# {..., "role": {"id": "1", "name": "user"}}
+
+user = UserSchema().load(data, unknown=ma.EXCLUDE)
+assert isinstance(user.role, Role)
+```
+
+Nested schemas dump the primary key too, so pass `unknown=ma.EXCLUDE` to the
+field if you load nested dumps back.
+
+`Related` also accepts an explicit schema, and works for reverse relations
+(for example `Role.user_set = Related()`); call `Related()` without arguments
+only where `Meta.model` is available, otherwise the field cannot be initialized.
+
+`FKNested` does the same but reads the related object from peewee's relation
+cache (`obj.__rel__`) instead of querying. The relation must already be loaded,
+for example with `User.select(User, Role).join(Role)` or by accessing
+`user.role` before dumping. Otherwise the dump raises `KeyError`.
+
+```python
+from marshmallow_peewee import FKNested
+
+
+class UserSchema(ModelSchema):
+    role_data = FKNested(Role, only=("name",), attribute="role")
+
+    class Meta:
+        model = User
+        exclude = ("role",)
+```
+
+`ForeignKey` is the field class used for foreign key columns. Subclass it if you
+need to change how a raw key is serialized.
+
+## Global defaults
+
+```python
+from marshmallow_peewee import setup
+
+setup(id_keys=True, string_keys=False)  # Applies to schemas declared later
+```
+
+`setup` mutates process-wide defaults, so call it once at startup, not per
+request or per schema. Per-schema `Meta` options always win.
+
+## Custom conversion
+
+Register a marshmallow field for a peewee field class:
+
+```python
+import marshmallow as ma
+import peewee as pw
 
 from marshmallow_peewee import DefaultConverter
 
-# Customize global
+DefaultConverter.register(pw.BooleanField, ma.fields.String)
+```
 
-# Serialize boolean as string
-DefaultConverter.register(peewee.BooleanField, marshmallow.fields.String)
+For more control, register a builder function. It receives the peewee field, the
+schema options, and the standard field parameters:
 
-# Alternative method
-@DefaultConverter.register(peewee.BooleanField)
-def build_field(field: peewee.Field, opts, **field_params):
-  return marshmallow.fields.String(**params)
+```python
+@DefaultConverter.register(pw.BooleanField)
+def convert_boolean(field, opts, **params):
+    params["load_default"] = "yes"
+    return ma.fields.String(**params)
+```
 
-# Customize only for a scheme
+To change fields for one schema only, register on a converter subclass. The
+subclass gets its own mapping; `DefaultConverter` is not affected:
 
+```python
 class CustomConverter(DefaultConverter):
-  pass
+    pass
 
 
-CustomConverter.register(...)
+CustomConverter.register(pw.BooleanField, ma.fields.String)
 
 
-class CustomSchema(ModelSchema): # may be inherited
-  class Meta:
-    model_converter = CustomConverter
+class UserSchema(ModelSchema):
+    class Meta:
+        model = User
+        model_converter = CustomConverter
+```
 
+The lookup walks the peewee field MRO, so subclasses of known fields are
+converted as their closest known parent.
 
-````
+## Limitations
+
+* Marshmallow 3 is not supported. Use marshmallow-peewee 5.x if you still need it.
+* `Meta.fields` and `Meta.exclude` only filter fields that exist on the model or
+  are declared on the schema. Marshmallow 4 removed implicit field creation.
+* A full dump contains the dump-only primary key, so loading it back requires
+  `unknown=ma.EXCLUDE` or removing the key.
+* `FKNested` does not trigger queries and requires a loaded relation.
+* Nested schemas are generated from models. Fetching the right rows is up to you.
 
 ## Bug tracker
 
 If you have any suggestions, bug reports or annoyances please report them to
 the issue tracker at https://github.com/klen/marshmallow-peewee/issues
 
-
 ## Contributing
 
 Development of the project happens at: https://github.com/klen/marshmallow-peewee
-
 
 ## License
 

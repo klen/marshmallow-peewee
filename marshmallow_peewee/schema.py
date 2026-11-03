@@ -8,6 +8,7 @@ from typing import (
     Iterable,
     Literal,
     Mapping,
+    Sequence,
     overload,
 )
 
@@ -28,8 +29,8 @@ class SchemaOpts(ma.SchemaOpts, Generic[TVModel]):
     id_keys: bool
     model_converter: type[DefaultConverter]
 
-    def __init__(self, meta, **kwargs):
-        super(SchemaOpts, self).__init__(meta, **kwargs)
+    def __init__(self, meta):
+        super(SchemaOpts, self).__init__(meta)
         self.model = getattr(meta, "model", None)
         self.dump_only_pk = getattr(meta, "dump_only_pk", DEFAULTS["dump_only_pk"])
         self.string_keys = getattr(meta, "string_keys", DEFAULTS["string_keys"])
@@ -105,7 +106,7 @@ class ModelSchema(ma.Schema, Generic[TVModel], metaclass=SchemaMeta):
 
     def load(
         self,
-        data: Mapping[str, Any] | Iterable[Mapping[str, Any]],
+        data: Mapping[str, Any] | Sequence[Mapping[str, Any]],
         *,
         instance: TVModel | None = None,
         **kwargs,

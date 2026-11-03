@@ -3,7 +3,7 @@ name = "marshmallow-peewee"
 version = "5.1.0"
 description = "Peewee ORM integration with the Marshmallow (de)serialization library"
 authors = [{ name = "Kirill Klenov", email = "horneds@gmail.com" }]
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<4"
 readme = "README.md"
 license = "MIT"
 keywords = ["marshmallow", "peewee", "orm", "serialization", "deserialization"]
@@ -13,13 +13,13 @@ classifiers = [
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
 ]
-dependencies = ["peewee", "marshmallow>=3.0.0,<4"]
+dependencies = ["peewee", "marshmallow>=4,<5"]
 
 [project.urls]
 Homepage = "https://github.com/klen/marshmallow-peewee"
@@ -46,7 +46,7 @@ addopts = "-xvs"
 [tool.ruff]
 include = ["marshmallow_peewee/*", "tests/**/*"]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["ALL"]

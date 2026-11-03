@@ -1,22 +1,24 @@
-2023-03-14  klen
-	* Drop python 3.7 support
+2026-11-03
+* Require Marshmallow 4; Marshmallow 3 is no longer supported
+* Drop the `ordered` SchemaOpts argument
+* Require Python 3.11+
+* Add Python 3.15 to the test matrix
 
-2022-11-03  klen
-        * Save help text inside field.metadata
+2023-03-14
+* Drop python 3.7 support
 
-2021-10-20  klen
+2022-11-03
+* Save help text inside field.metadata
 
-	* Support python 3.10
-	* Take `ma_field.load_default` from `pw_field.default`
+2021-10-20
+* Support python 3.10
+* Take `ma_field.load_default` from `pw_field.default`
 
-2021-09-16  klen
+2021-09-16
+* Support only python 3.7+
 
-	* Support only python 3.7+
+2018-10-30
+* Support Marshmallow 3+
 
-2018-10-30  klen
-
-	* Support Marshmallow 3+
-
-2016-03-29  klen
-
-	* First public release
+2016-03-29
+* First public release
