@@ -1,3 +1,7 @@
+2026-12-15
+* `ModelSchema` no longer accepts `instance` in the constructor; pass it to `load()` instead
+* `load(instance=...)` is scoped to a single call and no longer persists the instance
+
 2026-11-03
 * Require Marshmallow 4; Marshmallow 3 is no longer supported
 * Drop the `ordered` SchemaOpts argument

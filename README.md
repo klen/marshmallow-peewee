@@ -84,6 +84,21 @@ schema class is created. Fields declared on the schema class override generated
 ones. Without `Meta.model` the schema behaves like a regular
 `marshmallow.Schema`.
 
+## Partial updates
+
+`load()` builds a new model instance by default. To update an existing one,
+pass it to `load()` as `instance` and set `partial=True` so missing fields are
+not required:
+
+```python
+user = UserSchema().load({"name": "David"}, instance=user, partial=True)
+assert user.name == "David"
+```
+
+The instance is mutated in place and returned. The `instance` argument is scoped
+to that single `load()` call — the schema does not keep it — so the same schema
+instance can be reused for later loads.
+
 ## Meta options
 
 | Option            | Default            | Description                                                        |

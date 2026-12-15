@@ -99,10 +99,7 @@ class ModelSchema(ma.Schema, Generic[TVModel], metaclass=SchemaMeta):
 
     opts: SchemaOpts[TVModel]
     Meta: ClassVar[type[Any]]
-
-    def __init__(self, instance: TVModel | None = None, **kwargs):
-        self.instance = instance
-        super(ModelSchema, self).__init__(**kwargs)
+    instance: TVModel | None
 
     @overload
     def load(self, data, *, many: Literal[False] | None = None, **kwargs) -> TVModel: ...  # type: ignore[override]
@@ -117,11 +114,11 @@ class ModelSchema(ma.Schema, Generic[TVModel], metaclass=SchemaMeta):
         instance: TVModel | None = None,
         **kwargs,
     ):
-        previous, self.instance = self.instance, instance or self.instance
+        self.instance = instance
         try:
             return super().load(data, **kwargs)
         finally:
-            self.instance = previous
+            self.instance = None
 
     @ma.post_load
     def make_instance(self, data: dict[str, Any], **params) -> dict | TVModel:
